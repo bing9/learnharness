@@ -16,6 +16,17 @@ import { withUser } from "@/src/server";
  */
 import { keyValue } from "@/src/server";
 
+/** Map an upstream Deepgram /auth/grant non-OK response to an actionable client message. */
+function formatTokenGrantError(status: number, detail: string): string {
+	if (status === 403) {
+		return "Deepgram rejected token minting (403 Forbidden): check that your API key has the Member role (or higher) in the Deepgram console, as required to mint temporary dictation tokens.";
+	}
+	if (status === 401) {
+		return "Deepgram rejected authentication (401): check your Deepgram API key in Settings → Providers → Dictation and replace it if invalid or revoked.";
+	}
+	return `Deepgram token grant failed (${status}): ${detail.slice(0, 200)}`;
+}
+
 export const GET = withUser(async function GET() {
 	const key = keyValue("DEEPGRAM_API_KEY");
 	if (!key) {
@@ -34,7 +45,7 @@ export const GET = withUser(async function GET() {
 		if (!res.ok) {
 			const detail = await res.text();
 			return Response.json(
-				{ message: `Deepgram token grant failed (${res.status}): ${detail.slice(0, 200)}` },
+				{ message: formatTokenGrantError(res.status, detail) },
 				{ status: 502 },
 			);
 		}

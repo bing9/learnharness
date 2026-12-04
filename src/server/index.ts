@@ -42,7 +42,7 @@ export { effectivePromptSegments, allSegmentPaths, readPromptOverride } from "..
 // keeps its plain process.env reads (that seam is the point).
 export * from "./keys.ts";
 export * from "./search.ts";
-export { authStore } from "../store/auth.ts";
+export { authStore, AuthStorageError } from "../store/auth.ts";
 // The mobile-web accounts surface (PR #378): auth context, account
 // management, session cookies, and the per-account users store. Routes
 // come through this barrel — app/ never imports src/server/auth or
