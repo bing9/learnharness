@@ -217,6 +217,9 @@ export function userDataRoot(userId: string): string {
 	return path.join(/* turbopackIgnore: true */ BASE_DATA_ROOT, "users", userId);
 }
 
+/** Explicitly downloaded speech models; never packaged with the app. */
+export const DICTATION_MODELS_DIR = path.join(/* turbopackIgnore: true */ BASE_DATA_ROOT, "dictation", "models");
+
 /**
  * THE AUTH/KEY STORE (auth-keys wave, 2026-09-19): BYOK provider keys in a
  * flat {VAR: value} JSON map — the SAME file the Electron app has always
