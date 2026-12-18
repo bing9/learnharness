@@ -1,8 +1,7 @@
 import { notFound } from "next/navigation";
 import { Chat } from "@/components/chat";
 import { slotsConfigured } from "@/src/core";
-import { compactionInFlight, getChat, isTurnRunning, readSettingsRecord, turnFailure } from "@/src/server";
-import { withUserScope } from "@/src/server";
+import { compactionInFlight, getChat, isTurnRunning, readDispatchJobStatuses, readSettingsRecord, turnFailure, withUserScope } from "@/src/server";
 
 export const dynamic = "force-dynamic";
 
@@ -24,9 +23,10 @@ export default async function ChatPage({
 			failure: chat ? turnFailure(chat.id) : undefined,
 			running: chat ? isTurnRunning(chat.id) : false,
 			compacting: chat ? compactionInFlight(chat.id) : false,
+			jobs: chat ? readDispatchJobStatuses(chat.id) : [],
 		};
 	});
-	const { chat, record, failure, running, compacting } = view;
+	const { chat, record, failure, running, compacting, jobs } = view;
 	if (!chat) notFound();
 	return (
 		<Chat
@@ -38,6 +38,7 @@ export default async function ChatPage({
 				// derived app-side (core/view.ts projectView; GET serves the same
 				// native messages).
 				initialMessages={chat.messages}
+			initialJobs={jobs}
 			initialError={failure}
 			initialConfigured={slotsConfigured(record?.models)}
 			initialPrompt={prompt}
