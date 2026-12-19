@@ -5,8 +5,9 @@ import { usePathname } from "next/navigation";
 import { useChatSession } from "@/components/session";
 import { usePlugins } from "./plugins";
 import { PluginSubmissionRunner, SubmissionModelEpoch, type SubmissionAttempt } from "./plugin-submission-runner";
-import { assertClipboardSubmissionFits, builtinClipboardSubmission, encodeClipboardImages, submissionImages, type BuiltinSubmissionCapture, type CaptureClipboardSubmission, type PrepareBuiltinSubmission, type PrepareThinkingSubmission, type PreparePluginQuestionSubmission, type PreparePluginProblemSubmission } from "./plugin-submission-adapters";
+import { assertClipboardSubmissionFits, builtinClipboardSubmission, encodeClipboardImages, restoreSubmittedText, submissionImages, type BuiltinSubmissionCapture, type CaptureClipboardSubmission, type PrepareBuiltinSubmission, type PrepareThinkingSubmission, type PreparePluginQuestionSubmission, type PreparePluginProblemSubmission, type RestoreClearedThinking } from "./plugin-submission-adapters";
 import { ClipboardImageDraft } from "./clipboard-images";
+import { afterPathInputComposition, isPathInputComposing } from "./path-input";
 import { useLearnerImageClipboard } from "./learner-image-clipboard";
 import { SubmittedImages } from "./submitted-images";
 import { usePageSurfaceBoundary, SurfaceRegion } from "./plugin-surfaces";
@@ -53,7 +54,7 @@ import { DictationBar, finishDictation, joinDictation, useDictation, type Dictat
 import { useFieldCycle } from "@/components/field-cycle";
 import { useOptionalInteractionLayers } from "./interaction-layers";
 import { isInteractionScopeEligible } from "./plugin-input-focus";
-import { JobsContext } from "@/components/jobs-context";
+import { JobsContext, SavedDispatchReturnsContext, savedDispatchReturns } from "@/components/jobs-context";
 import { StatsBar } from "@/components/stats-bar";
 import { useServerEvent, useServerResync } from "@/components/server-events";
 import {
@@ -112,7 +113,7 @@ import { PluginSessionTopBarActions } from "@/components/plugin-chrome";
 import { usePluginShortcutPage } from "@/components/plugin-shortcuts";
 import { createPluginSessionActionContext, type PluginPageActionContext, type PluginSessionViewInput } from "@/src/core";
 import type { SessionInputViewReader, SessionViewTargets, NativeQuestionViewState, ViewReaderRef } from "./session-view-readers";
-import type { JobRecord, Phase3, QuestionAnswerData, QuestionFormDraft, TurnUsage, SessionPricing } from "@/src/core";
+import type { DispatchJobStatus, Phase3, QuestionAnswerData, QuestionFormDraft, TurnUsage, SessionPricing } from "@/src/core";
 import { isSubagentSteer, newestLearnerTurnFrom } from "./transcript-rows";
 import { transcriptStepDividers, type TranscriptPartDisplay } from "./transcript-step-dividers";
 import { PhaseChip, PhaseDivider } from "@/components/phase-divider";
@@ -280,6 +281,7 @@ export function Chat({
 	chatId,
 	title,
 	initialMessages,
+	initialJobs,
 	initialError,
 	initialPrompt,
 	initiallyInFlight,
@@ -290,6 +292,8 @@ export function Chat({
 	chatId: string;
 	title: string;
 	initialMessages: LhMessage[];
+	/** Dispatch status from disk for the first paint, before the live feed. */
+	initialJobs?: DispatchJobStatus[];
 	/** Memory-only settlement notice supplied on reopening. */
 	initialError?: string;
 	/** The session kind (practice sessions, owner 2026-10-04): practice
@@ -718,6 +722,7 @@ export function Chat({
 	 * read the latest text without a parent render per input event. Explicit
 	 * resets still bump a revision so the local field can sync. */
 	const textRef = useRef("");
+	const composerInputRef = useRef<HTMLDivElement>(null);
 	const composerEditRevision = useRef(0);
 	const applyText = useCallback((v: string) => {
 		textRef.current = v; composerEditRevision.current++;
@@ -744,7 +749,10 @@ export function Chat({
 	// mounting. Neither the server render nor hydration reads browser state.
 	const [composerImageDraft, setComposerImageDraft] = useState(() => new ClipboardImageDraft());
 	const composerClipboard = useLearnerImageClipboard(true, composerImageDraft, () => {
-		updateOpeningPromptAfterImageRemoval(chatId, textRef.current.trim(), composerImageDraft);
+		// Removing a newer attachment while the opening is in flight must
+		// not rewrite the recoverable opening with its visually cleared text.
+		const opening = submissionRunner.occupied ? openingDraftRef.current : null;
+		updateOpeningPromptAfterImageRemoval(chatId, opening ?? textRef.current.trim(), composerImageDraft);
 	});
 	const [openingError, setOpeningError] = useState<string>();
 
@@ -801,7 +809,19 @@ export function Chat({
 			const input = { type: "thinking" as const, problemCallId: target.problem.occurrence.toolCallId, occurrence: target.problem.occurrence, text: prepared.content.text, ...(prepared.content.images.length ? { images: prepared.content.images.map(image => ({ ...image })) } : {}) };
 			if (clipboard?.files.length && input.images) assertClipboardSubmissionFits(chatId, input);
 			attempt.deliver();
-			return send(input, () => { clear(captured); clipboard?.accepted(); attempt.accepted(); }, undefined, attempt.refused);
+			let accepted = false;
+			let restoreText: RestoreClearedThinking | void;
+			return send(input, () => {
+				accepted = true;
+				clipboard?.accepted();
+				attempt.accepted();
+			}, undefined, () => {
+				if (!accepted) {
+					clipboard?.restore();
+					if (restoreText) { restoreText(attempt.refused); return; }
+				}
+				attempt.refused();
+			}, () => { restoreText = clear(captured); clipboard?.hide(); });
 		});
 	};
 	const pluginProblemTarget = (): Extract<PluginSubmissionTarget, { type: "plugin-problem-submission" }> | undefined => {
@@ -868,10 +888,48 @@ export function Chat({
 			const input = { type: "text" as const, text: prepared.content.text, ...(prepared.content.images.length ? { images: prepared.content.images.map(image => ({ ...image })) } : {}) };
 			if (clipboard?.files.length && input.images) assertClipboardSubmissionFits(chatId, input);
 			draftRef.current = captured;
-			const accepted = () => { if (composerEditRevision.current === capturedRevision && textRef.current.trim() === captured) applyText(""); clipboard?.accepted(); openingAccepted?.(); attempt.accepted(); };
+			const clearText = () => {
+				if (isPathInputComposing(composerInputRef.current) || composerEditRevision.current !== capturedRevision || textRef.current.trim() !== captured) return;
+				const previous = textRef.current;
+				applyText("");
+				return previous;
+			};
+			let previewed = false, delivered = false;
+			let clearedText: string | undefined;
+			const preview = () => {
+				previewed = true;
+				clearedText = clearText();
+				clipboard?.hide();
+			};
+			const accepted = () => {
+				delivered = true;
+				// A queued steer has no optimistic transcript row. Its existing
+				// ACK clears the draft unless it fell back to an ordinary send.
+				if (!previewed) clearText();
+				clipboard?.accepted();
+				openingAccepted?.();
+				attempt.accepted();
+			};
+			const settled = () => {
+				if (previewed && !delivered && submissionMounted.current) {
+					clipboard?.restore();
+					const previous = clearedText;
+					if (previous) {
+						// This restore owns the failed text, including for BYOK refusal.
+						// Do not queue a stale external reset over the learner's IME.
+						if (draftRef.current === captured) draftRef.current = null;
+						afterPathInputComposition(composerInputRef.current, () => {
+							if (submissionMounted.current) applyText(restoreSubmittedText(previous, textRef.current));
+							attempt.refused();
+						});
+						return;
+					}
+				}
+				attempt.refused();
+			};
 			attempt.deliver();
-			if (busyRef.current) return steer(prepared.content.text, prepared.content.images, accepted, attempt.refused);
-			return send(input, accepted, undefined, attempt.refused);
+			if (busyRef.current) return steer(prepared.content.text, prepared.content.images, accepted, settled, preview);
+			return send(input, accepted, undefined, settled, preview);
 		});
 	};
 
@@ -924,11 +982,11 @@ export function Chat({
 				if (entry?.attempted || initiallyInFlight) return; // Explicit resend only.
 				// Automatic opening sends only the source snapshot. It must not
 				// pick up the learner's subsequent edits on the destination page.
-				const openingImages = imageDraft?.capture(refreshComposer);
+				const openingImages = imageDraft && composerClipboard.captureFrom(imageDraft);
 				deliverOpeningPrompt(prompt, { imageDraft, captureImages: openingImages ? () => openingImages : undefined });
 			},
 		);
-	}, [chatId, initialPrompt, initialMessages, initiallyInFlight, surfaceTarget, deliverOpeningPrompt, applyText, refreshComposer]);
+	}, [chatId, initialPrompt, initialMessages, initiallyInFlight, surfaceTarget, deliverOpeningPrompt, applyText, composerClipboard]);
 
 	useEffect(() => {
 		if (!hasConfirmedConversation) return;
@@ -936,7 +994,11 @@ export function Chat({
 		// A later canonical read may confirm a lost acknowledgment. Clear
 		// only the unchanged recovered draft, never the learner's newer work.
 		const opening = openingDraftRef.current;
-		if (opening !== null && textRef.current === opening) applyText("");
+		if (opening !== null && textRef.current === opening) {
+			afterPathInputComposition(composerInputRef.current, () => {
+				if (submissionMounted.current && textRef.current === opening) applyText("");
+			});
+		}
 		if (draftRef.current === opening) draftRef.current = null;
 		openingDraftRef.current = null;
 		setOpeningError(undefined);
@@ -969,13 +1031,18 @@ export function Chat({
 			try { await readRecord({ isCurrent: () => !cancelled }); }
 			catch { /* refusal handling still restores the draft on a failed read */ }
 			if (cancelled) return;
-			if (draftRef.current !== null) {
-				if (!textRef.current) applyText(draftRef.current);
-				draftRef.current = null;
-			}
-			clearError();
-			if (keyRefused && catalogRef.current?.providers.some((p) => p.keyPresent)) openModelPicker();
-			else setSetupOpen(true);
+			// Setup and the picker take focus; let the active IME finish before
+			// either one can interrupt the draft recovery queued by the send.
+			afterPathInputComposition(composerInputRef.current, () => {
+				if (cancelled) return;
+				if (draftRef.current !== null) {
+					if (!textRef.current) applyText(draftRef.current);
+					draftRef.current = null;
+				}
+				clearError();
+				if (keyRefused && catalogRef.current?.providers.some((p) => p.keyPresent)) openModelPicker();
+				else setSetupOpen(true);
+			});
 		})();
 		return () => {
 			cancelled = true;
@@ -1020,7 +1087,6 @@ export function Chat({
 	 * composer: with a question pending the Composer is unmounted, the ref
 	 * is null, and the thinking field is left alone by design. */
 	const dictationWasActiveRef = useRef(false);
-	const composerInputRef = useRef<HTMLDivElement>(null);
 	const sideComposer = useCallback(() => composerInputRef.current, []);
 	// The shell stays mounted through composer, quiz and practice variants.
 	const sideDockAnchor = useCallback(() => sessionFindScopeRef.current?.querySelector<HTMLElement>("[data-attachment-composer]") ?? null, []);
@@ -1577,7 +1643,8 @@ export function Chat({
 	// mid-stream, which breaks the SDK's in-place continuation merge
 	// (duplicate message ids). So: a settle during a busy turn defers the
 	// sync; the next idle fetch adopts the finished record.
-	const [jobs, setJobs] = useState<JobRecord[]>([]);
+	const [jobs, setJobs] = useState<DispatchJobStatus[]>(() => initialJobs ?? []);
+	const dispatchReturns = useMemo(() => savedDispatchReturns(canonicalMessages), [canonicalMessages]);
 	const localStreamRef = useRef(false);
 	localStreamRef.current = localStream;
 	const jobStatusRef = useRef<Map<string, string>>(new Map());
@@ -1599,7 +1666,7 @@ export function Chat({
 		try {
 			const res = await fetch(`/api/jobs?chatId=${encodeURIComponent(chatId)}`);
 			if (!res.ok) return;
-			const data = (await res.json()) as { jobs?: JobRecord[]; turnInFlight?: boolean };
+			const data = (await res.json()) as { jobs?: DispatchJobStatus[]; turnInFlight?: boolean };
 			const list = data.jobs ?? [];
 			for (const j of list) {
 				const prev = jobStatusRef.current.get(j.id);
@@ -1882,6 +1949,7 @@ export function Chat({
 			}}
 		>
 		<JobsContext.Provider value={jobs}>
+		<SavedDispatchReturnsContext.Provider value={dispatchReturns}>
 		<CitationActionsContext.Provider value={citationActions}>
 		{/* The session surface: the transcript column (header + scroller) and
 		    the plan-tree panel as full-height SIBLINGS — the panel spans top to
@@ -2423,6 +2491,7 @@ export function Chat({
 			)} />
 		</div>
 		</CitationActionsContext.Provider>
+		</SavedDispatchReturnsContext.Provider>
 		</JobsContext.Provider>
 		</SessionMermaidContext.Provider>
 		{/* The BYOK setup flow (owner, 2026-09-22): one mount serves the
@@ -3271,14 +3340,15 @@ export function DockOverlay({
 				    Width (owner, resize round): the box shrinks continuously with
 				    the flank; below MARGIN_MIN_W it FADES (never pops away — no
 				    mid-question unmount), and widening past the floor fades it
-				    back in. */}
+				    back in. Stop its left edge at right-4 when the flank runs
+				    out, so the button and its hidden SVG probe stay in the log. */}
 				{(pending || pluginQuestion) && plan && (
 					<Hint label="Open the full plan" side="bottom">
 <button
 						type="button"
 						data-testid="plan-marginalia"
 						onClick={onOpenPlan}
-						style={{ left: `calc(50% + ${dockW / 2 + MARGIN_GAP}px)` }}
+						style={{ left: `min(50% + ${dockW / 2 + MARGIN_GAP}px, 100% - var(--spacing) * 4)` }}
 						className={`absolute bottom-5 right-4 top-0 cursor-pointer transition-[filter,opacity] duration-300 ease-out ${
 							expanded && flankW >= MARGIN_MIN_W
 								? "pointer-events-auto opacity-100 blur-0"
