@@ -1,5 +1,6 @@
 import { Home } from "@/components/home";
-import { readSettingsRecord } from "@/src/server";
+import { ComposerModelDisplay } from "@/components/model-picker";
+import { firstComposerModel, readSettingsRecord } from "@/src/server";
 import { resolveSettings, slotsConfigured } from "@/src/core";
 import { withUserScope } from "@/src/server";
 
@@ -12,7 +13,7 @@ export default async function HomePage() {
 	// Account-scoped reads (mobile-web): server pages never pass through
 	// withUser, so the record must be read inside the account's scope or it
 	// resolves against the empty base root.
-	const { configured, rendering } = await withUserScope(() => {
+	const { configured, rendering, seed } = await withUserScope(() => {
 		// First-run gate (model-slots wave): chats cannot start until the user
 		// has picked all three slots — the dock shows the CTA while the raw
 		// record's models section lacks any slot pin.
@@ -23,7 +24,12 @@ export default async function HomePage() {
 		return {
 			configured: slotsConfigured(record?.models),
 			rendering: resolveSettings(record ?? null).graph.rendering,
+			seed: firstComposerModel(record?.models),
 		};
 	});
-	return <Home initialConfigured={configured} rendering={rendering} />;
+	return (
+		<ComposerModelDisplay seed={seed}>
+			<Home initialConfigured={configured} rendering={rendering} />
+		</ComposerModelDisplay>
+	);
 }

@@ -1,5 +1,6 @@
 import { NewSession } from "@/components/new-session";
-import { readSettingsRecord } from "@/src/server";
+import { ComposerModelDisplay } from "@/components/model-picker";
+import { firstComposerModel, readSettingsRecord } from "@/src/server";
 import { slotsConfigured } from "@/src/core";
 import { withUserScope } from "@/src/server";
 
@@ -23,11 +24,10 @@ export default async function NewSessionPage({
 }) {
 	const { mode } = await searchParams;
 	// Account-scoped read (pages never pass through withUser).
-	const configured = await withUserScope(() => slotsConfigured(readSettingsRecord()?.models));
+	const record = await withUserScope(() => readSettingsRecord());
 	return (
-		<NewSession
-			initialConfigured={configured}
-			mode={mode === "practice" ? "practice" : "teach"}
-		/>
+		<ComposerModelDisplay seed={firstComposerModel(record?.models)}>
+			<NewSession initialConfigured={slotsConfigured(record?.models)} mode={mode === "practice" ? "practice" : "teach"} />
+		</ComposerModelDisplay>
 	);
 }

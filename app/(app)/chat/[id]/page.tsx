@@ -1,7 +1,8 @@
 import { notFound } from "next/navigation";
 import { Chat } from "@/components/chat";
+import { ComposerModelDisplay } from "@/components/model-picker";
 import { slotsConfigured } from "@/src/core";
-import { compactionInFlight, getChat, isTurnRunning, readSettingsRecord, turnFailure } from "@/src/server";
+import { compactionInFlight, firstComposerModel, getChat, isTurnRunning, readDispatchJobStatuses, readSettingsRecord, turnFailure } from "@/src/server";
 import { withUserScope } from "@/src/server";
 
 export const dynamic = "force-dynamic";
@@ -24,11 +25,13 @@ export default async function ChatPage({
 			failure: chat ? turnFailure(chat.id) : undefined,
 			running: chat ? isTurnRunning(chat.id) : false,
 			compacting: chat ? compactionInFlight(chat.id) : false,
+			jobs: chat ? readDispatchJobStatuses(chat.id) : undefined,
 		};
 	});
-	const { chat, record, failure, running, compacting } = view;
+	const { chat, record, failure, running, compacting, jobs } = view;
 	if (!chat) notFound();
 	return (
+		<ComposerModelDisplay seed={firstComposerModel(record?.models, chat.settings)}>
 		<Chat
 			key={chat.id}
 			chatId={chat.id}
@@ -38,6 +41,7 @@ export default async function ChatPage({
 				// derived app-side (core/view.ts projectView; GET serves the same
 				// native messages).
 				initialMessages={chat.messages}
+			initialJobs={jobs}
 			initialError={failure}
 			initialConfigured={slotsConfigured(record?.models)}
 			initialPrompt={prompt}
@@ -46,5 +50,6 @@ export default async function ChatPage({
 			initiallyInFlight={running}
 			initiallyCompacting={compacting}
 		/>
+		</ComposerModelDisplay>
 	);
 }
