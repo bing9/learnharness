@@ -1,8 +1,8 @@
 import { notFound } from "next/navigation";
-import { Chat } from "@/components/chat";
-import { ComposerModelDisplay } from "@/components/model-picker";
+import { ChatFromSeed } from "@/components/chat";
+import { serializeSessionSeed } from "@/components/session-seed";
 import { slotsConfigured } from "@/src/core";
-import { compactionInFlight, firstComposerModel, getChat, isTurnRunning, readDispatchJobStatuses, readSettingsRecord, turnFailure } from "@/src/server";
+import { compactionInFlight, firstComposerModel, getChat, isTurnRunning, projectNativePoseMessages, readDispatchJobStatuses, readSettingsRecord, turnFailure } from "@/src/server";
 import { withUserScope } from "@/src/server";
 
 export const dynamic = "force-dynamic";
@@ -19,29 +19,32 @@ export default async function ChatPage({
 	// and an unscoped read sees the empty base root (404 on a live chat).
 	const view = await withUserScope(() => {
 		const chat = getChat(id);
+		if (!chat) return { chat: null, record: null, failure: undefined, running: false, compacting: false, seedJson: null };
+		const record = readSettingsRecord();
+		const running = isTurnRunning(chat.id);
 		return {
 			chat,
-			record: chat ? readSettingsRecord() : null,
-			failure: chat ? turnFailure(chat.id) : undefined,
-			running: chat ? isTurnRunning(chat.id) : false,
-			compacting: chat ? compactionInFlight(chat.id) : false,
-			jobs: chat ? readDispatchJobStatuses(chat.id) : undefined,
+			record,
+			failure: turnFailure(chat.id),
+			running,
+			compacting: compactionInFlight(chat.id),
+			seedJson: serializeSessionSeed({
+				// Same projection and JSON representation as GET /api/chats/[id].
+				messages: projectNativePoseMessages(chat, running),
+				jobs: readDispatchJobStatuses(chat.id),
+				modelDisplay: firstComposerModel(record?.models, chat.settings),
+			}),
 		};
 	});
-	const { chat, record, failure, running, compacting, jobs } = view;
-	if (!chat) notFound();
+	const { chat, record, failure, running, compacting, seedJson } = view;
+	if (!chat || !seedJson) notFound();
 	return (
-		<ComposerModelDisplay seed={firstComposerModel(record?.models, chat.settings)}>
-		<Chat
+		<ChatFromSeed
 			key={chat.id}
 			chatId={chat.id}
 			title={chat.title}
 			kind={chat.kind ?? "teach"}
-			// Wave D: the record IS native agent history — the client view is
-				// derived app-side (core/view.ts projectView; GET serves the same
-				// native messages).
-				initialMessages={chat.messages}
-			initialJobs={jobs}
+			seedJson={seedJson}
 			initialError={failure}
 			initialConfigured={slotsConfigured(record?.models)}
 			initialPrompt={prompt}
@@ -50,6 +53,5 @@ export default async function ChatPage({
 			initiallyInFlight={running}
 			initiallyCompacting={compacting}
 		/>
-		</ComposerModelDisplay>
 	);
 }
