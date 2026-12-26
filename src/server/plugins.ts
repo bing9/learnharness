@@ -5,7 +5,7 @@ import packageJson from "../../package.json";
 import { emit, subscribe } from "../core/events.ts";
 import { createPluginAgentService } from "../agent/plugin-agents.ts";
 import { createPluginWorkerService } from "../agent/plugin-workers.ts";
-import { registerJobAbort, unregisterJobAbort } from "../agent/subagents/aborts.ts";
+import { registerJobAbort, unregisterJobAbort, type JobDeliveryAuthority } from "../agent/subagents/aborts.ts";
 import { createPluginAgentRecordStore } from "../store/plugin-agent-records.ts";
 import { createPluginTaskRecordStore, readPluginTaskRecord, recoverPluginTaskRecords } from "../store/plugin-task-records.ts";
 import corePluginIds from "../../core-plugins.json";
@@ -25,6 +25,9 @@ import { stores } from "./stores.ts";
 import { isTurnRunning } from "./turn-liveness.ts";
 import { asOwnerAccount, isOwnerScope } from "./auth/owner-scope.ts";
 import { compactionInFlight } from "./compaction.ts";
+import type { PluginToolContext } from "../core/plugins.ts";
+import { isNativeSessionKind } from "../core/session-kinds.ts";
+import { chatDeletionReserved } from "./chat-deletion-reservation.ts";
 
 // Accounts (fork, owner 2026-11-21): plugin code and on/off state are the
 // machine's; records are the owner account's — read inside its scope when
@@ -37,9 +40,21 @@ const core = {
 	ids: corePluginIds,
 };
 const coreData = { directory: core.dataDirectory, ids: core.ids };
+/** Where plugin data directories live (community plugins/<id>/data, core
+ *  core-plugin-data/<id>) — for host bookkeeping that spans every plugin. */
+export const pluginDataRoots = Object.freeze({ community: pluginDirectory, core: core.dataDirectory });
 type Host = ReturnType<typeof createPluginHost>;
-interface Runtime { host: Host; ready: Promise<void> }
+interface Runtime {
+	host: Host;
+	ready: Promise<void>;
+	contributions(authority: JobDeliveryAuthority): Host["agentContributions"];
+}
 interface PluginGlobal { __lhPlugins?: Runtime }
+
+function nativeBackgroundSourceCurrent(chatId: string): boolean {
+	const saved = stores.chatStore.getChat(chatId);
+	return !!saved && isNativeSessionKind(saved.kind) && !chatDeletionReserved(chatId);
+}
 
 /** Single composition for every Next entry. Importing this module does not load
  * plugin code or touch plugin storage; instrumentation (or a route) initializes it. */
@@ -47,7 +62,7 @@ function runtime(): Runtime {
 	const global = globalThis as typeof globalThis & PluginGlobal;
 	if (global.__lhPlugins) return global.__lhPlugins;
 	const learning = createPluginLearningData({
-		directory: PATHS.data, chatStore: stores.chatStore, graphStore: stores.graphStore,
+		directory: PATHS.data, chatStore: stores.chatStore, graphStore: stores.graphStore, coverage: stores.coverage,
 		isBusy: isTurnRunning, isCompacting: compactionInFlight, projectSideThreads: sideChats.projectThreads,
 		readMetadata(name) {
 			assertGraphFormat();
@@ -55,6 +70,10 @@ function runtime(): Runtime {
 			catch (error) { if ((error as NodeJS.ErrnoException).code === "ENOENT") return null; throw error; }
 		},
 	});
+	// Factories run synchronously inside one per-turn loadout. Keep the
+	// originating turn's exact authority private to this process-wide runtime,
+	// not on the SDK context or on a mutable plugin registration.
+	let origin: { context: PluginToolContext; authority: JobDeliveryAuthority } | undefined;
 	const host = createPluginHost({
 		directory: pluginDirectory, core, appVersion: packageJson.version,
 		// The host first restores any interrupted build swap, then sweeps
@@ -83,29 +102,47 @@ function runtime(): Runtime {
 			});
 			return { learning, inference: inference.inference, agents, workers,
 				createBackgroundTool(context, definition) {
+					// Use one identity snapshot for both authority selection and the bridge.
+					const source = Object.freeze({ chatId: context.chatId, sessionKindId: context.sessionKindId, agent: context.agent });
+					const authority = origin?.context.chatId === source.chatId && origin.context.sessionKindId === source.sessionKindId
+						? origin.authority : undefined;
 					return createPluginBackgroundTool({
-						pluginId: manifest.id, context, definition, workers, signal, jobStore: stores.jobStore,
-						deliver: deliverJobResult, isActive: () => !signal.aborted,
-						registerAbort: registerJobAbort, unregisterAbort: unregisterJobAbort,
+						pluginId: manifest.id, context: source, definition, workers, signal, jobStore: stores.jobStore,
+						sourceCurrent: chatId => authority
+							? !authority.signal?.aborted && authority.current() && !chatDeletionReserved(chatId)
+							: nativeBackgroundSourceCurrent(chatId),
+						sourceSignal: authority?.signal,
+						deliver: steer => deliverJobResult(steer, authority?.current, authority?.signal), isActive: () => !signal.aborted,
+						registerAbort: (jobId, controller) => registerJobAbort(jobId, controller, authority?.current, authority?.signal),
+						unregisterAbort: unregisterJobAbort,
 					});
 				},
 			};
 		},
 		subscribeEvents: subscribe,
+		// Loaded on first call: record extraction resolves kinds through this host.
+		extractRecordNow: async (pluginId, chatId, caller) => (await import("./record-extraction.ts")).extractRecordNow({ chatStore: stores.chatStore }, pluginId, chatId, caller),
 		onChange: communityEnabled => emit("plugins-changed", { communityEnabled }),
 		onNotification: (notification) => emit("plugin-message", notification),
 	});
 	// Defer recovery/activation until the process-wide holder is published.
 	const ready = Promise.resolve().then(async () => {
+		// A disk-only linked job cannot prove its original bound registration,
+		// even if a compatible kind is live. Only native recovery imports content.
 		setPluginJobRecovery(job => recoverPluginBackgroundJob(job, {
-			jobStore: stores.jobStore, deliver: deliverJobResult,
+			jobStore: stores.jobStore, sourceCurrent: nativeBackgroundSourceCurrent, deliver: deliverJobResult,
 			readTask: (pluginId, taskId, requestId) => readPluginTaskRecord(pluginDirectory, pluginId, taskId, requestId, coreData),
 			registerAbort: registerJobAbort, unregisterAbort: unregisterJobAbort,
 		}));
 		// List and Off stay available during asynchronous saved community activation.
 		await host.initialize({ backgroundCommunity: true });
 	});
-	global.__lhPlugins = { host, ready };
+	global.__lhPlugins = { host, ready, contributions: authority => (context, reservedToolNames, selectedKind, pending) => {
+		const prior = origin;
+		origin = { context, authority };
+		try { return host.agentContributions(context, reservedToolNames, selectedKind, pending); }
+		finally { origin = prior; }
+	} };
 	return global.__lhPlugins;
 }
 
@@ -116,9 +153,11 @@ export async function getPluginHost(): Promise<Host> {
 	return host;
 }
 /** Await startup once; actual factories run synchronously during per-turn Agent construction. */
-export async function getPluginAgentContributions(): Promise<NonNullable<AgentBuildOptions["pluginContributions"]>> {
+export async function getPluginAgentContributions(authority?: JobDeliveryAuthority): Promise<NonNullable<AgentBuildOptions["pluginContributions"]>> {
 	if (!isOwnerScope()) return () => ({ instructions: [], tools: [] }); // accounts: owner only
-	return (await getPluginHost()).agentContributions;
+	const { host, ready, contributions } = runtime();
+	await ready;
+	return authority ? contributions(authority) : host.agentContributions;
 }
 /** Await startup before reading canonical truth; the returned resolver itself is synchronous. */
 export async function getPluginQuestionTypeResolver(): Promise<Host["resolveQuestionType"]> {

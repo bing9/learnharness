@@ -65,6 +65,6 @@ describe("plugins run as the owner account", () => {
 		assert.ok(!fs.existsSync(path.join(BASE_DATA, "core-plugin-data", "flashcards")), "nothing in the base folder");
 		// A non-owner turn gets no plugin tools or instructions.
 		const contributions = await getPluginAgentContributions();
-		assert.deepEqual(contributions({ chatId: "c", agent: "teacher" }, []), { instructions: [], tools: [] });
+		assert.deepEqual(contributions({ chatId: "c", agent: "teacher", sessionKindId: "teach" }, []), { instructions: [], tools: [] });
 	});
 });
