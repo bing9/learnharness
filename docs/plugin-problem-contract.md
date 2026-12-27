@@ -85,12 +85,13 @@ formatter can still receive it. Trusted plugin code reading `ctx.view.input` and
 `ctx.view.transcript` does not expose that private data. Do not show the learner a
 private payload before the problem is concluded.
 
-When the problem owner's record extracts a batch containing an accepted selected
-conclusion result, `batch.context.practiceConclusions` identifies the exact problem,
-conclusion and admitted attempts in that capture. The relation includes the private
-pose and conclusion inputs for extraction. Referenced messages can be context-only;
-read their indexed entries without treating them as new batch members. Dismissals,
-failed closes and merely proposed closes produce no relation.
+When the problem owner's record extracts a session, `batch.context.practiceProblems`
+gives it every accepted selected problem in the capture, with its admitted attempts and
+its conclusion or dismissal. It includes the private pose and conclusion inputs for
+extraction. Referenced messages can be context-only; read their indexed entries without
+treating them as new batch members. A problem that is still open has no `end`; a failed or
+merely proposed close does not end it. A selected pose, attempt, close or dismissal that
+is not listed does not count in this capture.
 
 ## Backend registration
 
@@ -231,7 +232,8 @@ callbacks, registration replacements, and cleanup cannot mutate a successor gene
 Keyboard behavior shares the existing plugin-editor ownership/IME/layer guards: handled
 keys stay with the editor; unhandled Enter submits, Shift+Enter is native editing,
 Tab cycles host fields, and unhandled Escape moves directly from editor to thinking.
-The reserved Ctrl/Cmd+Enter chord submits. Escape outside the editor retains native
+The reserved Ctrl/Cmd+Enter chord submits a ready answer from anywhere inside the expanded
+problem card, including the editor; elsewhere it belongs to whatever has focus. Escape outside the editor retains native
 practice discard-confirmation precedence. The host still owns thinking dictation.
 Use the [controlled `ctx.ui` widgets](plugin-authoring.md#controlled-host-ui) with the
 editor mount signal and `active` state. Option lists, confidence and controls provide
