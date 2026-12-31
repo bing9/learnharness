@@ -1,3 +1,4 @@
+import { withUser } from "@/src/server";
 /**
  * PUT /api/keys/:id — save one key; DELETE — remove it (auth-keys wave,
  * 2026-09-19). `id` is the env-var/file key name (OPENROUTER_API_KEY, …).
@@ -26,7 +27,7 @@ const STORAGE_ERROR = "Authorization storage is unavailable. No changes were sav
 
 type Params = { params: Promise<{ id: string }> };
 
-export async function PUT(req: Request, { params }: Params) {
+export const PUT = withUser(async function PUT(req: Request, { params }: Params) {
 	const { id } = await params;
 	if (!isWritableAuthKey(id)) {
 		return Response.json({ error: `unknown key "${id}"` }, { status: 404 });
@@ -48,9 +49,9 @@ export async function PUT(req: Request, { params }: Params) {
 		if (!(error instanceof AuthStorageError)) throw error;
 		return Response.json({ error: STORAGE_ERROR }, { status: 500 });
 	}
-}
+});
 
-export async function DELETE(_req: Request, { params }: Params) {
+export const DELETE = withUser(async function DELETE(_req: Request, { params }: Params) {
 	const { id } = await params;
 	if (!isWritableAuthKey(id)) {
 		return Response.json({ error: `unknown key "${id}"` }, { status: 404 });
@@ -61,4 +62,4 @@ export async function DELETE(_req: Request, { params }: Params) {
 		if (!(error instanceof AuthStorageError)) throw error;
 		return Response.json({ error: STORAGE_ERROR }, { status: 500 });
 	}
-}
+});

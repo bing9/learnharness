@@ -52,7 +52,10 @@ const context = await host.call(PLUGIN, "context") as PluginBackendContext;
 const { chatStore, jobStore, coverage } = stores;
 after(async () => { await host.dispose(); globalThis.fetch = originalFetch; fs.rmSync(root, { recursive: true, force: true }); });
 
-const request = (url: string, method: string, body?: unknown) => new Request(`http://fixture${url}`, { method, ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
+// Fork accounts: production route calls authenticate via the desktop
+// capability header (withUser 401s anonymous production requests).
+const DESKTOP_SECRET = "d".repeat(64);
+const request = (url: string, method: string, body?: unknown) => new Request(`http://fixture${url}`, { method, headers: { "x-learnharness-desktop": DESKTOP_SECRET }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
 const params = (id: string) => ({ params: Promise.resolve({ id }) });
 const file = (id: string) => path.join(data, "chats", `${id}.json`);
 function legacy(id: string) {
@@ -80,10 +83,12 @@ async function until(predicate: () => boolean) {
 }
 async function production<T>(run: () => Promise<T>): Promise<T> {
 	const env = process.env as Record<string, string | undefined>;
-	const prior = env.NODE_ENV;
+	const prior = { NODE_ENV: env.NODE_ENV, LH_DESKTOP_SERVER: env.LH_DESKTOP_SERVER, LH_DESKTOP_API_SECRET: env.LH_DESKTOP_API_SECRET };
 	env.NODE_ENV = "production";
+	env.LH_DESKTOP_SERVER = "1"; // fork accounts: desktop capability for route calls
+	env.LH_DESKTOP_API_SECRET = DESKTOP_SECRET;
 	try { return await run(); }
-	finally { if (prior === undefined) delete env.NODE_ENV; else env.NODE_ENV = prior; }
+	finally { for (const [key, value] of Object.entries(prior)) { if (value === undefined) delete env[key]; else env[key] = value; } }
 }
 
 test("lazy recovery sends native and compatible jobs, but neither sweep nor builtin runner admits history-only work", async () => {

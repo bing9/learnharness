@@ -1,3 +1,4 @@
+import { withUser } from "@/src/server";
 /**
  * POST /api/graph/coverage/extract — the manual extraction affordance
  * (vision-extraction-coverage.md): run the pipeline over ONE session's
@@ -25,7 +26,7 @@ import {
 
 export const dynamic = "force-dynamic";
 
-export async function POST(request: Request) {
+export const POST = withUser(async function POST(request: Request) {
 	let body: unknown;
 	try {
 		body = await request.json();
@@ -120,4 +121,4 @@ export async function POST(request: Request) {
 		console.error(`[chat ${chatId}] manual extraction failed to start:`, err);
 		return Response.json({ error: formatExtractionError(err) }, { status: 503 });
 	}
-}
+});

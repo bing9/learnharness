@@ -1,3 +1,4 @@
+import { withUser } from "@/src/server";
 /**
  * POST-less BYOK mint: the renderer never holds the real Deepgram key.
  *
@@ -51,7 +52,7 @@ function formatConnectFailures(cause: unknown): string[] {
 	});
 }
 
-export async function GET() {
+export const GET = withUser(async function GET() {
 	const key = keyValue("DEEPGRAM_API_KEY");
 	if (!key) {
 		return Response.json(
@@ -84,4 +85,4 @@ export async function GET() {
 		console.error(`[stt] ${message}`);
 		return Response.json({ message }, { status: 502 });
 	}
-}
+});

@@ -28,7 +28,8 @@ const TMP = fs.mkdtempSync(path.join(os.tmpdir(), "lh-coverage-ledger-"));
 process.env.LH_DATA_DIR = TMP;
 after(() => fs.rmSync(TMP, { recursive: true, force: true }));
 const { createCoverageLedger, graphCoverage } = await import("../src/store/coverage.ts");
-const { LEDGER_FILES, GRAPH_FORMAT_FILE } = await import("../config.ts");
+const { LEDGER_FILES, graphFormatFile } = await import("../config.ts");
+const GRAPH_FORMAT_FILE = graphFormatFile();
 const { CURRENT_GRAPH_FORMAT_VERSION } = await import("../src/core/contracts/graph.ts");
 
 const row = (chatId: string, i = 0): CoverageEntry => ({ chatId, fp: `${chatId}-${i}`, tokens: 10 + i, foldedAt: "2026-11-16T00:00:00.000Z" });

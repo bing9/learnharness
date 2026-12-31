@@ -1147,7 +1147,7 @@ for (const crossedBlocker of [false, true]) test(crossedBlocker
 });
 
 async function pageSeed(id: string) {
-	const { default: ChatPage } = await import("../app/chat/[id]/page.tsx");
+	const { default: ChatPage } = await import("../app/(app)/chat/[id]/page.tsx");
 	const { parseSessionSeed } = await import("../components/session-seed.ts");
 	const previousReact = Object.getOwnPropertyDescriptor(globalThis, "React");
 	Object.assign(globalThis, { React });

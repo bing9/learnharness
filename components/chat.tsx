@@ -46,6 +46,7 @@ import { blurAfterPointerClick } from "@/components/focus-hygiene";
 import { dockStateKey } from "@/components/dock-state-key";
 import { clearOpeningPrompt, readOpeningPromptEntry, stashOpeningPrompt, updateOpeningPromptAfterImageRemoval, OPENING_IMAGES_LOST, OPENING_PROMPT_FAILURE } from "@/components/opening-prompt";
 import { forwardDockWheel, useDockHeight } from "@/components/dock-height";
+import { useIsMobile } from "@/components/use-is-mobile";
 import { createDockMorph, createDockWidthMorph } from "@/components/dock-morph";
 import { useAppearance } from "@/components/settings/appearance";
 import { dockContainerMax, layoutFontKey, questionCardGeometry, rootRem, type QuestionLayout } from "@/components/question-layout";
@@ -2324,12 +2325,12 @@ export function Chat({
 								data-plugin-chrome-title
 								aria-label="Session title"
 								title="Rename this session"
-								className="lh-no-drag min-w-[8ch] max-w-[70%] shrink-0 bg-transparent font-title text-3xl tracking-tight caret-current outline-none [field-sizing:content]"
+								className="lh-no-drag min-w-[8ch] max-w-[70%] shrink-0 bg-transparent font-title text-3xl tracking-tight caret-current outline-none [field-sizing:content] max-md:text-xl"
 							/>
 							{/* flex-1 spacer during rename too, so the chips stay at
 							    the right edge; clicks here commit via the header
 							    mousedown handler. */}
-							<div className="min-w-4 flex-1" aria-hidden="true" />
+							<div className="min-w-4 flex-1 max-md:hidden" aria-hidden="true" />
 						</>
 					) : (
 					<>
@@ -2346,14 +2347,15 @@ export function Chat({
 								setRenaming(true);
 							}}
 							data-plugin-chrome-title
-							className="lh-no-drag -mx-1.5 min-w-4 shrink cursor-text truncate rounded-md px-1.5 text-left font-title text-3xl tracking-tight transition-colors hover:bg-accent"
+							className="lh-no-drag -mx-1.5 min-w-4 shrink cursor-text truncate rounded-md px-1.5 text-left font-title text-3xl tracking-tight transition-colors hover:bg-accent max-md:min-w-0 max-md:flex-1 max-md:text-xl"
 						>
 							{titleText}
 							</button>
 						</Hint>
 							{/* flex-1 spacer: keeps the chips at the right edge AND stays a
-							    drag surface (no carve-out) — the freed bar is grippable. */}
-							<div className="min-w-4 flex-1" aria-hidden="true" />
+							    drag surface (no carve-out) — the freed bar is grippable.
+							    On a phone it would halve the title's width, so it goes. */}
+							<div className="min-w-4 flex-1 max-md:hidden" aria-hidden="true" />
 					</>
 					)}
 					{/* The plan chip gives access to the full-DAG popup at every width;
@@ -2397,7 +2399,10 @@ export function Chat({
 					    flight, vanishes when the graph is off. Click → the exact
 					    numbers. A session without a record has no coverage ring. */}
 					{hasRecord && <CoverageRing chatId={chatId} refreshKey={coverageTick} />}
-					<SessionKindTag kind={kind} initialAppearance={initialKindAppearance} />
+					{/* Hidden on a phone (fork mobile shell), where the top bar is tight. */}
+					<span className="max-md:hidden">
+						<SessionKindTag kind={kind} initialAppearance={initialKindAppearance} />
+					</span>
 					<PluginSessionTopBarActions readContext={actionContext} captureContext={captureActionContext} refreshRef={refreshPluginActions} />
 				</TopBar>
 
@@ -3162,6 +3167,9 @@ export function DockOverlay({
 	// effect below. Short windows scroll the reading/question/answer body;
 	// the stats/model toolbar remains outside that overflow viewport.
 	const [sbInset, setSbInset] = useState(0);
+	// Phone: the sidebar is a drawer over the page, so the dock spans the full
+	// width; the sheet sits on the safe area instead.
+	const mobileDock = useIsMobile();
 	const reportScrollbarInset = useCallback((inset: number) => {
 		setSbInset(inset);
 		const scroller = scrollRef.current;
@@ -3350,9 +3358,15 @@ export function DockOverlay({
 	});
 
 	return (
-		<div className="lh-chat-dock-overlay pointer-events-none absolute bottom-0" style={{ "--lh-dock-scrollbar-inset": `${sbInset}px` } as CSSProperties}>
-			<div className="h-24 bg-gradient-to-t from-background via-background/85 to-transparent" />
-			<div ref={blockRef} className="relative bg-background pb-5">
+		<div
+			className="lh-chat-dock-overlay pointer-events-none absolute bottom-0 max-md:fixed max-md:z-30"
+			style={{ "--lh-dock-scrollbar-inset": `${mobileDock ? 0 : sbInset}px` } as CSSProperties}
+		>
+			<div className="h-24 bg-gradient-to-t from-background via-background/85 to-transparent max-md:hidden" />
+			<div
+				ref={blockRef}
+				className="relative bg-background pb-5 max-md:rounded-t-2xl max-md:border-t max-md:border-border max-md:pb-[calc(1rem+env(safe-area-inset-bottom))] max-md:shadow-[0_-8px_24px_-12px_rgba(0,0,0,0.6)]"
+			>
 				<div data-dictation-scope="" ref={dockRef} data-dock-width={adaptedW ?? undefined} className={DOCK} style={adaptedW ? { maxWidth: adaptedW } : undefined}>
 					<div ref={viewportRef} data-dock-viewport="" className="pointer-events-auto">
 					<div ref={bodyRef}>

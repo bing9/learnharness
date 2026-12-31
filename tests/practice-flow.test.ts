@@ -44,7 +44,8 @@ fs.writeFileSync(process.env.LH_AUTH_FILE, "{}");
 process.env.OPENROUTER_API_KEY = "test-key-presence-gate";
 after(() => fs.rmSync(scratch, { recursive: true, force: true }));
 
-const { GRAPH_FORMAT_FILE, LEDGER_FILES } = await import("../config.ts");
+const { graphFormatFile, LEDGER_FILES } = await import("../config.ts");
+const GRAPH_FORMAT_FILE = graphFormatFile();
 const { createPracticeAgent } = await import("../src/agent/teacher-agent.ts");
 const { piModels } = await import("../src/agent/models.ts");
 const { extraction, handleChatRequest } = await import("../src/server/chat-handler.ts");
@@ -316,7 +317,12 @@ it("a Graph-bound practice uses the native read-only target policy with Graph On
 				assert(JSON.stringify(chatStore.getChat(chat.id)!.messages.at(-1)).includes(nextReply), "the session still admits another learner turn");
 			}
 			if (!enabled && bound) {
-				const refused = await extractGraph(new Request("http://test/api/graph/coverage/extract", { method: "POST", body: JSON.stringify({ chatId: chat.id }) }));
+				// Fork accounts: production route calls authenticate via the desktop capability.
+				const desktopSecret = "d".repeat(64);
+				const priorDesktop = { server: process.env.LH_DESKTOP_SERVER, secret: process.env.LH_DESKTOP_API_SECRET };
+				process.env.LH_DESKTOP_SERVER = "1"; process.env.LH_DESKTOP_API_SECRET = desktopSecret;
+				const refused = await extractGraph(new Request("http://test/api/graph/coverage/extract", { method: "POST", headers: { "x-learnharness-desktop": desktopSecret }, body: JSON.stringify({ chatId: chat.id }) }))
+					.finally(() => { if (priorDesktop.server === undefined) delete process.env.LH_DESKTOP_SERVER; else process.env.LH_DESKTOP_SERVER = priorDesktop.server; if (priorDesktop.secret === undefined) delete process.env.LH_DESKTOP_API_SECRET; else process.env.LH_DESKTOP_API_SECRET = priorDesktop.secret; });
 				assert.equal(refused.status, 409);
 				assert.equal((await refused.json()).code, "record-extraction-disabled");
 			}

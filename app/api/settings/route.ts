@@ -1,3 +1,4 @@
+import { withUser } from "@/src/server";
 /**
  * GET /api/settings — THE user settings record (settings-storage wave,
  * 2026-09-19): the whole delta record at data/settings.json (config.
@@ -21,7 +22,7 @@ import { selectedDictationEngine } from "@/src/core";
 
 export const dynamic = "force-dynamic";
 
-export async function GET() {
+export const GET = withUser(async function GET() {
 	const fileAccessError = fileAccessConfigurationError();
 	const { settings, dictationRoutingValid } = readSettingsSnapshot();
 	// Runtime selection, not part of the saved record: only an explicit
@@ -35,4 +36,4 @@ export async function GET() {
 	// on the critical path or asking for microphone permission first.
 	return Response.json({ settings, dictationEngine, ...(dictationEngine === "deepgram" ? { deepgramKeyPresent } : {}),
 		...(fileAccessError ? { fileAccessError } : {}) }, { headers: { "Cache-Control": "no-store" } });
-}
+});

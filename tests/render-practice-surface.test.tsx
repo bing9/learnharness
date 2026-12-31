@@ -406,12 +406,15 @@ describe("the practice surface follows the session's shape", () => {
 	});
 
 	it("a plugin practice draft carries its picks into the create", async () => {
+		const store = new Map<string, string>();
+		Object.defineProperty(globalThis, "sessionStorage", { configurable: true, value: { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => { store.set(k, v); }, removeItem: (k: string) => { store.delete(k); } } });
 		const bodies: unknown[] = [];
 		const fetchLike = (async (_url: string, init?: RequestInit) => { bodies.push(JSON.parse(String(init?.body))); return Response.json({ id: "chat_1", title: "t" }); }) as typeof fetch;
 		const picks = [{ id: "n_1", name: "Parity", statement: "Odd + odd = even." }];
 		await startDraftSession("drill me", fetchLike, "lang:graph-drill", picks, undefined, undefined, undefined, undefined, true);
 		await startDraftSession("drill me", fetchLike, "lang:lesson", picks);
 		assert.deepEqual(bodies, [{ title: "drill me", kind: "lang:graph-drill", graphContext: { propositions: picks } }, { title: "drill me", kind: "lang:lesson" }]);
+		Reflect.deleteProperty(globalThis, "sessionStorage");
 	});
 
 	it("the sidebar row shows a waiting problem for a practice-shaped plugin kind", () => {

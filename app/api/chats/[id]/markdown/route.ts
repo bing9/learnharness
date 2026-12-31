@@ -1,3 +1,4 @@
+import { withUser } from "@/src/server";
 /**
  * THE SESSION MARKDOWN EXPORT (owner, release polish 2026-10-06): the
  * User-facing, anchorless session export, with recorded learner thinking,
@@ -31,7 +32,7 @@ function slugify(title: string, ascii = true): string {
 	return slug.length > 0 ? slug : "session";
 }
 
-export async function GET(_req: Request, ctx: { params: Promise<{ id: string }> }): Promise<Response> {
+export const GET = withUser(async function GET(_req: Request, ctx: { params: Promise<{ id: string }> }): Promise<Response> {
 	const { id } = await ctx.params;
 	const record = getChat(id);
 	if (!record) return Response.json({ error: "Unknown chat" }, { status: 404 });
@@ -42,4 +43,4 @@ export async function GET(_req: Request, ctx: { params: Promise<{ id: string }> 
 			"content-disposition": `attachment; filename="${slugify(record.title)}.md"; filename*=UTF-8''${encodeURIComponent(slugify(record.title, false))}.md`,
 		},
 	});
-}
+});

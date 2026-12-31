@@ -1,6 +1,6 @@
 import { NewSession } from "@/components/new-session";
 import { ComposerModelDisplay } from "@/components/model-picker";
-import { firstComposerModel, readSettingsRecord, resolveDraftSessionKind } from "@/src/server";
+import { firstComposerModel, readSettingsRecord, resolveDraftSessionKind, withUserScope } from "@/src/server";
 import { isPluginSessionKindId, slotsConfigured } from "@/src/core";
 
 export const dynamic = "force-dynamic";
@@ -28,12 +28,15 @@ export default async function NewSessionPage({
 }) {
 	const { mode, kind } = await searchParams;
 	const pluginKind = isPluginSessionKindId(kind) ? kind : null;
-	const resolved = pluginKind ? await resolveDraftSessionKind(pluginKind) : null;
-	const record = readSettingsRecord();
+	const resolved = pluginKind ? await withUserScope(() => resolveDraftSessionKind(pluginKind)) : null;
+	const { configured, seed } = await withUserScope(() => {
+		const record = readSettingsRecord();
+		return { configured: slotsConfigured(record?.models), seed: firstComposerModel(record?.models) };
+	});
 	return (
-		<ComposerModelDisplay seed={firstComposerModel(record?.models)}>
+		<ComposerModelDisplay seed={seed}>
 			<NewSession
-				initialConfigured={slotsConfigured(record?.models)}
+				initialConfigured={configured}
 				mode={pluginKind ?? (mode === "practice" ? "practice" : "teach")}
 				initialKind={resolved?.status === "plugin"
 					? { label: resolved.definition.label, pluginName: resolved.pluginName, available: true, shape: resolved.definition.shape, record: resolved.definition.record }

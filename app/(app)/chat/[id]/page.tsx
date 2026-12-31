@@ -3,6 +3,7 @@ import { ChatFromSeed } from "@/components/chat";
 import { serializeSessionSeed } from "@/components/session-seed";
 import { hasNoBoundRecord, isPluginRecordBoundPractice, slotsConfigured } from "@/src/core";
 import { classifyChatSessionKind, compactionInFlight, firstComposerModel, getChat, isTurnRunning, projectChatClientMessages, readDispatchJobStatuses, readSettingsRecord, sessionKindHost, sessionKindUnavailableReason, sessionShape, turnFailure } from "@/src/server";
+import { withUserScope } from "@/src/server";
 
 export const dynamic = "force-dynamic";
 
@@ -14,25 +15,35 @@ export default async function ChatPage({
 	searchParams: Promise<{ prompt?: string }>;
 }) {
 	const [{ id }, { prompt }] = await Promise.all([params, searchParams]);
-	const initial = getChat(id);
-	if (!initial) notFound();
-	const needsHost = initial.kind !== undefined && initial.kind !== "teach" && initial.kind !== "practice";
-	const host = needsHost ? await sessionKindHost() : null;
-	const chat = needsHost ? getChat(id) : initial;
-	if (!chat) notFound();
-	// The persistent setup CTA's seed (BYOK, owner 2026-09-22): slotsConfigured
-	// over the settings record, server-read — the same gate home/new read. The
-	// server's 503 stays the truth; this only decides whether the pill rides.
-	const record = readSettingsRecord();
-	// Plugin session kinds (stage B, P5): unavailable → the view opens read-only.
-	const sessionKind = classifyChatSessionKind(chat, host);
-	const inFlight = isTurnRunning(chat.id);
-	const seedJson = serializeSessionSeed({
-		// Same projection and JSON representation as GET /api/chats/[id].
-		messages: projectChatClientMessages(chat, inFlight).messages,
-		jobs: readDispatchJobStatuses(chat.id),
-		modelDisplay: firstComposerModel(record?.models, chat.settings),
+	// Every read below is account-scoped: pages never pass through withUser,
+	// and an unscoped read sees the empty base root (404 on a live chat).
+	const view = await withUserScope(async () => {
+		const initial = getChat(id);
+		if (!initial) return null;
+		const needsHost = initial.kind !== undefined && initial.kind !== "teach" && initial.kind !== "practice";
+		const host = needsHost ? await sessionKindHost() : null;
+		const chat = needsHost ? getChat(id) : initial;
+		if (!chat) return null;
+		const record = readSettingsRecord();
+		const running = isTurnRunning(chat.id);
+		return {
+			chat,
+			record,
+			// Plugin session kinds (stage B, P5): unavailable → the view opens read-only.
+			sessionKind: classifyChatSessionKind(chat, host),
+			failure: turnFailure(chat.id),
+			running,
+			compacting: compactionInFlight(chat.id),
+			seedJson: serializeSessionSeed({
+				// Same projection and JSON representation as GET /api/chats/[id].
+				messages: projectChatClientMessages(chat, running).messages,
+				jobs: readDispatchJobStatuses(chat.id),
+				modelDisplay: firstComposerModel(record?.models, chat.settings),
+			}),
+		};
 	});
+	if (!view) notFound();
+	const { chat, record, sessionKind, failure, running, compacting, seedJson } = view;
 	return (
 		<ChatFromSeed
 			key={chat.id}
@@ -45,13 +56,13 @@ export default async function ChatPage({
 			pluginRecordBoundPractice={isPluginRecordBoundPractice(chat)}
 			hasRecord={chat.kind !== "practice" && !hasNoBoundRecord(chat)}
 			seedJson={seedJson}
-			initialError={turnFailure(chat.id)}
+			initialError={failure}
 			initialConfigured={slotsConfigured(record?.models)}
 			initialPrompt={prompt}
 			// A teacher turn that outlived its client: the remounted view must
 			// attach (busy shimmer + poll), never resurrect the stale record.
-			initiallyInFlight={inFlight}
-			initiallyCompacting={compactionInFlight(chat.id)}
+			initiallyInFlight={running}
+			initiallyCompacting={compacting}
 		/>
 	);
 }

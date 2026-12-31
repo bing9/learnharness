@@ -62,7 +62,8 @@ test("no-hook finalization still rejects stale targets and disposal and releases
 
 test("real hooks receive one complete detached frozen history before the first hook and share its original timing", async () => {
 	const gate = deferred<void>(), entered = deferred<void>(); let reads = 0, calls = 0;
-	const live = [{ type: "text", text: "before" }, { type: "image", mimeType: "image/png", data: "synthetic-original" }];
+	// Deliberately mutable: the test mutates `live` after capture to simulate an external change.
+	const live: { type: string; text?: string; mimeType?: string; data?: string }[] = [{ type: "text", text: "before" }, { type: "image", mimeType: "image/png", data: "synthetic-original" }];
 	const history = [{ id: "u", role: "user", timestamp: 0, get content() { reads++; return live; } }] as unknown as LhMessage[];
 	let firstHistory: unknown;
 	const first = owner(async (_value, context) => {

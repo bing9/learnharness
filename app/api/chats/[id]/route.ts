@@ -1,7 +1,8 @@
+import { withUser } from "@/src/server";
 import { chatRecordTarget, classifyChatSessionKind, compactionInFlight, deleteChatSession, getChat, getPluginHost, isTurnRunning, sessionCoverageOf, sessionCost, sessionKindStatus, stores, turnFailure, type ChatDeleteMode, pluginQuestionAvailabilityOf, reconcilePluginQuestionCompatibility, pluginProblemAvailabilityOf, projectChatClientMessages, projectNativePoseMessages, sideChats } from "@/src/server";
 import { pendingPluginQuestionOf, activeProblemOf } from "@/src/core";
 
-export async function GET(req: Request, { params }: { params: Promise<{ id: string }> }) {
+export const GET = withUser(async function GET(req: Request, { params }: { params: Promise<{ id: string }> }) {
 	const { id } = await params;
 	if (new URL(req.url).searchParams.get("view") === "stats") {
 		// Stats refreshes don't adopt history or need plugin availability.
@@ -50,7 +51,7 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
 		coverage: sessionCoverageOf(chat, chatRecordTarget(chat, session, host)),
 		...(session.status !== "native" ? { sessionKind: sessionKindStatus(session) } : {}),
 	});
-}
+});
 
 /**
  * Rename (2026-09-17): the header's click-to-edit title commits here.
@@ -59,7 +60,7 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
  * deliberately NOT bumped: a rename must not reorder the sidebar (same
  * rule as the settings PUT).
  */
-export async function PUT(req: Request, { params }: { params: Promise<{ id: string }> }) {
+export const PUT = withUser(async function PUT(req: Request, { params }: { params: Promise<{ id: string }> }) {
 	const { id } = await params;
 	if (!getChat(id)) return Response.json({ error: "Not found" }, { status: 404 });
 	const body = (await req.json().catch(() => null)) as { title?: unknown } | null;
@@ -69,7 +70,7 @@ export async function PUT(req: Request, { params }: { params: Promise<{ id: stri
 	const title = body.title.trim();
 	const record = stores.chatStore.renameChat(id, title);
 	return Response.json({ title: record.title });
-}
+});
 
 /**
  * DELETE /api/chats/[id]?mode=preserve|purge — session deletion
@@ -92,7 +93,7 @@ export async function PUT(req: Request, { params }: { params: Promise<{ id: stri
  * invalidating coverage. The response reports the effects reached and
  * whether the source remains; success includes the new graphRevision.
  */
-export async function DELETE(req: Request, { params }: { params: Promise<{ id: string }> }) {
+export const DELETE = withUser(async function DELETE(req: Request, { params }: { params: Promise<{ id: string }> }) {
 	const { id } = await params;
 	const mode = new URL(req.url).searchParams.get("mode");
 	if (mode !== "preserve" && mode !== "purge") {
@@ -124,5 +125,5 @@ export async function DELETE(req: Request, { params }: { params: Promise<{ id: s
 		graphRevision: outcome.graphRevision,
 		report: outcome.report,
 	});
-}
+});
 

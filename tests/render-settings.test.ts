@@ -241,7 +241,8 @@ test("off-ladder graph settings survive a load and save after editing another se
 		else process.env.LH_DATA_DIR = previousDataDir;
 		fs.rmSync(dataDir, { recursive: true, force: true });
 	});
-	const { RENDER_SETTINGS_FILE } = await import("../config.ts");
+	const { renderSettingsFile } = await import("../config.ts");
+	const RENDER_SETTINGS_FILE = renderSettingsFile();
 	const { readRenderSettings, writeRenderSettings } = await import("../src/store/render-settings.ts");
 	const saved = { ...DEFAULT_RENDER_SETTINGS, edgeWidth: 6, labelSize: 2.18, labelZoom: 0.0625 };
 	fs.mkdirSync(path.dirname(RENDER_SETTINGS_FILE), { recursive: true });
