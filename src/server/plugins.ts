@@ -155,7 +155,7 @@ export async function getPluginHost(): Promise<Host> {
 /** Await startup once; actual factories run synchronously during per-turn Agent construction. */
 export async function getPluginAgentContributions(authority?: JobDeliveryAuthority): Promise<NonNullable<AgentBuildOptions["pluginContributions"]>> {
 	if (!isOwnerScope()) return () => ({ instructions: [], tools: [] }); // accounts: owner only
-	const { host, ready, contributions } = runtime();
+	const { host, ready, contributions } = asOwnerAccount(runtime);
 	await ready;
 	return authority ? contributions(authority) : host.agentContributions;
 }

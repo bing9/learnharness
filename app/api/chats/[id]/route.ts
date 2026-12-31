@@ -1,4 +1,5 @@
-import { chatRecordTarget, classifyChatSessionKind, compactionInFlight, deleteChatSession, getChat, getPluginHost, isTurnRunning, sessionCoverageOf, sessionCost, sessionKindStatus, stores, turnFailure, type ChatDeleteMode, pluginQuestionAvailabilityOf, reconcilePluginQuestionCompatibility, pluginProblemAvailabilityOf, projectChatClientMessages, projectNativePoseMessages, sideChats, withUser } from "@/src/server";
+import { withUser } from "@/src/server";
+import { chatRecordTarget, classifyChatSessionKind, compactionInFlight, deleteChatSession, getChat, getPluginHost, isTurnRunning, sessionCoverageOf, sessionCost, sessionKindStatus, stores, turnFailure, type ChatDeleteMode, pluginQuestionAvailabilityOf, reconcilePluginQuestionCompatibility, pluginProblemAvailabilityOf, projectChatClientMessages, projectNativePoseMessages, sideChats } from "@/src/server";
 import { pendingPluginQuestionOf, activeProblemOf } from "@/src/core";
 
 export const GET = withUser(async function GET(req: Request, { params }: { params: Promise<{ id: string }> }) {

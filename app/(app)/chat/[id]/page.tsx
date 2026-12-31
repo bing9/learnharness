@@ -2,7 +2,8 @@ import { notFound } from "next/navigation";
 import { ChatFromSeed } from "@/components/chat";
 import { serializeSessionSeed } from "@/components/session-seed";
 import { hasNoBoundRecord, isPluginRecordBoundPractice, slotsConfigured } from "@/src/core";
-import { classifyChatSessionKind, compactionInFlight, firstComposerModel, getChat, isTurnRunning, projectChatClientMessages, readDispatchJobStatuses, readSettingsRecord, sessionKindHost, sessionKindUnavailableReason, sessionShape, turnFailure, withUserScope } from "@/src/server";
+import { classifyChatSessionKind, compactionInFlight, firstComposerModel, getChat, isTurnRunning, projectChatClientMessages, readDispatchJobStatuses, readSettingsRecord, sessionKindHost, sessionKindUnavailableReason, sessionShape, turnFailure } from "@/src/server";
+import { withUserScope } from "@/src/server";
 
 export const dynamic = "force-dynamic";
 
@@ -23,24 +24,16 @@ export default async function ChatPage({
 		const host = needsHost ? await sessionKindHost() : null;
 		const chat = needsHost ? getChat(id) : initial;
 		if (!chat) return null;
-		// The persistent setup CTA's seed (BYOK, owner 2026-09-22): slotsConfigured
-		// over the settings record, server-read — the same gate home/new read. The
-		// server's 503 stays the truth; this only decides whether the pill rides.
 		const record = readSettingsRecord();
-		// Plugin session kinds (stage B, P5): unavailable → the view opens read-only.
-		const sessionKind = classifyChatSessionKind(chat, host);
 		const running = isTurnRunning(chat.id);
 		return {
 			chat,
 			record,
+			// Plugin session kinds (stage B, P5): unavailable → the view opens read-only.
+			sessionKind: classifyChatSessionKind(chat, host),
 			failure: turnFailure(chat.id),
 			running,
 			compacting: compactionInFlight(chat.id),
-			initialKindUnavailable: sessionKind.status === "unavailable" ? sessionKindUnavailableReason(sessionKind) : undefined,
-			initialShape: sessionShape(sessionKind),
-			initialKindAppearance: sessionKind.status === "plugin" ? { label: sessionKind.definition.label, icon: sessionKind.definition.icon } : undefined,
-			pluginRecordBoundPractice: isPluginRecordBoundPractice(chat),
-			hasRecord: chat.kind !== "practice" && !hasNoBoundRecord(chat),
 			seedJson: serializeSessionSeed({
 				// Same projection and JSON representation as GET /api/chats/[id].
 				messages: projectChatClientMessages(chat, running).messages,
@@ -50,18 +43,18 @@ export default async function ChatPage({
 		};
 	});
 	if (!view) notFound();
-	const { chat, record, failure, running, compacting, seedJson } = view;
+	const { chat, record, sessionKind, failure, running, compacting, seedJson } = view;
 	return (
 		<ChatFromSeed
 			key={chat.id}
 			chatId={chat.id}
 			title={chat.title}
 			kind={chat.kind ?? "teach"}
-			{...(view.initialKindUnavailable ? { initialKindUnavailable: view.initialKindUnavailable } : {})}
-			initialShape={view.initialShape}
-			initialKindAppearance={view.initialKindAppearance}
-			pluginRecordBoundPractice={view.pluginRecordBoundPractice}
-			hasRecord={view.hasRecord}
+			{...(sessionKind.status === "unavailable" ? { initialKindUnavailable: sessionKindUnavailableReason(sessionKind) } : {})}
+			initialShape={sessionShape(sessionKind)}
+			initialKindAppearance={sessionKind.status === "plugin" ? { label: sessionKind.definition.label, icon: sessionKind.definition.icon } : undefined}
+			pluginRecordBoundPractice={isPluginRecordBoundPractice(chat)}
+			hasRecord={chat.kind !== "practice" && !hasNoBoundRecord(chat)}
 			seedJson={seedJson}
 			initialError={failure}
 			initialConfigured={slotsConfigured(record?.models)}

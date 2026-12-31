@@ -23,8 +23,8 @@ export default async function HomePage() {
 		// section / absent key → factory default on); re-read per navigation.
 		return {
 			configured: slotsConfigured(record?.models),
-			rendering: resolveSettings(record ?? null).graph.rendering,
 			seed: firstComposerModel(record?.models),
+			rendering: resolveSettings(record ?? null).graph.rendering,
 		};
 	});
 	return (
